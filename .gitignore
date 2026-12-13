@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Отчёты, создаваемые при запуске (примеры лежат в sample_reports/)
+report*.html
+report*.txt
+!sample_reports/*
+
+# Файл, который создаёт normal_program.exe при запуске
+time.txt

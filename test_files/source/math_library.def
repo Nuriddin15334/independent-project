@@ -1,0 +1,9 @@
+LIBRARY math_library.dll
+EXPORTS
+    Add                 @1
+    Subtract            @2
+    Multiply            @3
+    GetLibraryVersion   @4
+    SecretFunction      @5 NONAME
+    GetTime = KERNEL32.GetTickCount       @6
+    AllocateMemory = NTDLL.RtlAllocateHeap @7
