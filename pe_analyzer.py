@@ -240,6 +240,19 @@ def lookup_api(function_name):
     return None
 
 
+def explain_pe_error(message):
+    """Переводит сообщение pefile об ошибке на понятный язык."""
+    if "truncated" in message:
+        return "файл слишком маленький или обрезан"
+    if "DOS Header magic" in message:
+        return "в начале файла нет сигнатуры MZ (это не программа Windows)"
+    if "e_lfanew" in message:
+        return "неверный адрес PE-заголовка (поле e_lfanew)"
+    if "NT Headers" in message:
+        return "не найдена сигнатура PE"
+    return message
+
+
 def section_rights(characteristics):
     """Переводит флаги секции в строку вида 'R-X'."""
     read = "R" if characteristics & 0x40000000 else "-"
@@ -276,7 +289,8 @@ def analyze_bytes(data, path):
     try:
         pe = pefile.PE(data=data, fast_load=True)
     except pefile.PEFormatError as error:
-        raise ValueError(f"Файл не является PE-файлом Windows ({error})")
+        raise ValueError("Файл не является PE-файлом Windows: "
+                         + explain_pe_error(str(error)))
 
     # Разбираем только нужные каталоги данных – так быстрее
     pe.parse_data_directories(directories=[

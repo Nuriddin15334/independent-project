@@ -33,10 +33,15 @@ def analyze(data, name):
     return pa.analyze_bytes(data, name)
 
 
-def table(rows, **kwargs):
+def fit(n):
+    """Короткие таблицы показываем целиком, длинные – с прокруткой."""
+    return "content" if n <= 25 else "auto"
+
+
+def table(rows):
     """Таблица без столбца с номерами строк."""
     st.dataframe(pd.DataFrame(rows), hide_index=True,
-                 width="stretch", **kwargs)
+                 width="stretch", height=fit(len(rows)))
 
 
 def color_by_level(df):
@@ -104,7 +109,7 @@ c4.metric("Подозрительных функций", len(r.findings),
                f"низкий: {count[pa.LOW]}")
 
 base = os.path.splitext(name)[0]
-d1, d2, _ = st.columns([1, 1, 3])
+d1, d2, _ = st.columns([2, 2, 3])
 d1.download_button("Скачать отчёт (.txt)", pa.format_text_report(r),
                    file_name=f"report_{base}.txt", mime="text/plain",
                    icon=":material/download:", width="stretch")
@@ -163,7 +168,8 @@ with tabs[2]:
                                  "Функция": f.name,
                                  "Уровень": match[0] if match else ""})
                 st.dataframe(color_by_level(pd.DataFrame(rows)),
-                             hide_index=True, width="stretch")
+                             hide_index=True, width="stretch",
+                             height=fit(len(rows)))
 
 with tabs[3]:
     if not r.exports:
@@ -185,7 +191,7 @@ with tabs[4]:
                             "Библиотека": f.dll, "Категория": f.category,
                             "Описание": f.description} for f in r.findings])
         st.dataframe(color_by_level(df), hide_index=True,
-                     width="stretch")
+                     width="stretch", height=fit(len(df)))
 
 with tabs[5]:
     if not r.notes:
