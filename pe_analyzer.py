@@ -263,7 +263,16 @@ def analyze_file(path):
         raise ValueError("Указана папка, а не файл")
     with open(path, "rb") as f:
         data = f.read()
+    return analyze_bytes(data, path)
 
+
+def analyze_bytes(data, path):
+    """Анализирует содержимое PE-файла, уже прочитанное в память.
+
+    Используется веб-приложением (streamlit_app.py), где файл
+    загружается через браузер и не сохраняется на диск.
+    path – имя файла для отчёта.
+    """
     try:
         pe = pefile.PE(data=data, fast_load=True)
     except pefile.PEFormatError as error:
@@ -276,7 +285,8 @@ def analyze_file(path):
         pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"],
     ])
 
-    result = AnalysisResult(path=os.path.abspath(path))
+    result = AnalysisResult(
+        path=os.path.abspath(path) if os.path.exists(path) else path)
     result.info = read_general_info(pe, data, path)
     result.sections = read_sections(pe)
     result.imports = read_imports(pe)
