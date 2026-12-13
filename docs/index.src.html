@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Анализатор PE-файлов</title>
+<meta name="claude:search" content="Веб-анализатор исполняемых файлов Windows (.exe, .dll): перетащите файл, и страница покажет общие сведения, секции, таблицу импорта и экспорта и подозрительные функции API. Файл разбирается прямо в браузере и никуда не отправляется. Зелёная шапка с полем для файла, цветной итог риска и вкладки с таблицами, как у PE-просмотрщиков вроде PE-bear или CFF Explorer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e9f2ec);--soft:light-dark(#55585f,#9fb2a7);
+--band:light-dark(#00a862,#0b5a37);--bandink:#fff;--mist:light-dark(#eafaf2,#0d2419);--line:light-dark(#dde3df,#1f3a2c);
+--hi:light-dark(#c62828,#ff6b5e);--hibg:light-dark(#fdecea,#3a1512);
+--md:light-dark(#9a5b00,#f0b34a);--mdbg:light-dark(#fff4df,#33260c);
+--lo:light-dark(#2f6f4f,#7fd1a4);--lobg:light-dark(#e8f5ee,#10291c);
+--ok:light-dark(#00804a,#4fd08f);--okbg:light-dark(#e3f7ec,#0e2a1b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--band);color:var(--bandink)}
+header h1{font-size:clamp(32px,5vw,52px)}
+header p{margin:.6em 0 0;max-width:62ch;font-size:17px}
+#drop{margin-top:clamp(20px,3vw,32px);border:2px dashed rgba(255,255,255,.75);border-radius:14px;padding:clamp(24px,5vw,48px) 20px;text-align:center;background:rgba(255,255,255,.08);cursor:pointer;transition:background .15s}
+#drop.over{background:rgba(255,255,255,.22);border-style:solid}
+#drop svg{width:56px;height:56px;display:block;margin:0 auto 10px}
+#drop b{display:block;font:500 clamp(20px,2.6vw,26px)/1.2 "Space Grotesk",Inter,sans-serif}
+#drop span{display:block;opacity:.9;margin-top:4px}
+button,.btn{font:600 16px/1 Inter,system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+.pick{margin-top:16px;background:#fff;color:#00663b}
+:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+.ex{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ex small{font-size:14px;opacity:.9;margin-right:4px}
+.ex button{background:rgba(255,255,255,.16);color:#fff;font-weight:500;font-size:15px;border:1px solid rgba(255,255,255,.45)}
+.ex button[aria-pressed=true]{background:#fff;color:#00663b}
+#err{display:none;margin-top:16px;background:#fff;color:#b3261e;border-radius:10px;padding:12px 16px;font-weight:600}
+main{padding-top:clamp(24px,3vw,40px)}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+.top h2{font-size:clamp(26px,3.6vw,40px);overflow-wrap:anywhere}
+.top p{margin:6px 0 0;color:var(--soft)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.acts button,.acts .btn{background:var(--mist);color:var(--ink);border:1px solid var(--line)}
+#verdict{margin-top:20px;border-radius:12px;padding:16px 20px;display:flex;gap:14px;align-items:flex-start;font-size:17px}
+#verdict strong{display:block;font:700 20px/1.2 "Space Grotesk",Inter,sans-serif;margin-bottom:2px}
+#verdict svg{flex:none;width:30px;height:30px;margin-top:2px}
+.v-high{background:var(--hibg);color:var(--hi)}.v-medium{background:var(--mdbg);color:var(--md)}.v-ok{background:var(--okbg);color:var(--ok)}
+#verdict p{margin:0;color:var(--ink)}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:24px;border-top:2px solid var(--ink);border-bottom:1px solid var(--line)}
+.figs div{padding:14px 12px 16px 0}
+.figs div+div{padding-left:16px;border-left:1px solid var(--line)}
+.figs b{display:block;font:700 clamp(30px,4.4vw,48px)/1 "Space Grotesk",Inter,sans-serif}
+.figs span{color:var(--soft);font-size:14px}
+.figs .warn b{color:var(--hi)}
+@media(max-width:640px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.figs div:nth-child(3){padding-left:0;border-left:0}.figs div:nth-child(n+3){border-top:1px solid var(--line)}}
+.tabs{display:flex;gap:4px;margin-top:28px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{flex:none;background:none;color:var(--soft);border-radius:8px 8px 0 0;border-bottom:3px solid transparent;font-weight:600;padding:0 14px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--band)}
+.tabs button i{font-style:normal;font-weight:400;margin-left:4px;font-size:14px}
+.panel{padding:20px 0 48px}
+.hint{color:var(--soft);margin:0 0 14px;font-size:15px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--soft);font-size:14px;border-bottom:2px solid var(--ink);padding:8px 12px 8px 0}
+td{border-bottom:1px solid var(--line);padding:8px 12px 8px 0;vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:14px}
+.kv td:first-child{color:var(--soft);width:34%;white-space:nowrap}
+.kv td{overflow-wrap:anywhere}
+.pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.p-high{background:var(--hibg);color:var(--hi)}.p-medium{background:var(--mdbg);color:var(--md)}.p-low{background:var(--lobg);color:var(--lo)}
+.rwx{color:var(--hi);font-weight:600}
+.dll{border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}
+.dll summary{cursor:pointer;padding:12px 16px;min-height:44px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;background:var(--mist);font-weight:600}
+.dll summary span{font-weight:400;color:var(--soft);font-size:14px}
+.dll .scroll{padding:4px 16px 8px}
+.dll th:nth-child(1){width:9em}.dll th:nth-child(2){width:5em;padding-right:24px}.dll td:nth-child(2){padding-right:24px}
+mark{background:none;color:inherit}
+mark.m-high{color:var(--hi);font-weight:600}mark.m-medium{color:var(--md);font-weight:600}mark.m-low{color:var(--lo);font-weight:600}
+#q{font:16px Inter,system-ui,sans-serif;min-height:44px;width:min(100%,360px);padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);margin-bottom:16px}
+.notes{margin:0;padding-left:1.2em}.notes li{margin-bottom:8px}
+.empty{padding:20px;border-radius:12px;background:var(--mist);color:var(--soft)}
+footer{border-top:1px solid var(--line);color:var(--soft);font-size:14px}
+footer p{margin:0 0 6px;max-width:80ch}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}.kv td:first-child{white-space:normal}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <h1>Анализатор <span style="white-space:nowrap">PE-файлов</span></h1>
+  <p>Показывает таблицы импорта и экспорта файлов Windows (.exe, .dll, .sys) и находит подозрительные функции. Файл не запускается и никуда не отправляется: анализ выполняется прямо в вашем браузере.</p>
+  <div id="drop" role="button" tabindex="0" aria-label="Выбрать файл для анализа">
+   <svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h20l12 12v36H14z"/><path d="M34 4v12h12"/><path d="M30 44V26m-7 7 7-7 7 7"/></svg>
+   <b>Перетащите файл сюда</b>
+   <span>или нажмите, чтобы выбрать .exe, .dll или .sys</span>
+   <button class="pick" id="pick" type="button">Выбрать файл</button>
+  </div>
+  <input type="file" id="file" hidden accept=".exe,.dll,.sys,.ocx,.cpl,.scr,.drv,.efi,application/octet-stream">
+  <div class="ex" id="ex"><small>Учебные примеры проекта:</small></div>
+  <div id="err" role="alert"></div>
+ </div>
+</header>
+
+<main class="band" id="res" hidden>
+ <div class="wrap">
+  <div class="top">
+   <div><h2 id="fname"></h2><p id="fsub"></p></div>
+   <div class="acts">
+    <button id="copy" type="button">Копировать отчёт</button>
+    <button id="save" type="button" hidden>Скачать отчёт (.txt)</button>
+   </div>
+  </div>
+  <div id="verdict"></div>
+  <div class="figs" id="figs"></div>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="panel" id="panel" role="tabpanel"></div>
+ </div>
+</main>
+
+<footer class="band">
+ <div class="wrap">
+  <p>Наличие подозрительных функций не доказывает, что файл вредоносный, – это лишь повод для дополнительной проверки.</p>
+  <p>PE Import/Export Analyzer 1.0 · веб-версия. Те же правила анализа, что и в программе на Python (pe_analyzer.py).</p>
+ </div>
+</footer>
+<div id="toast" aria-live="polite"></div>
+
+<script id="samples" type="application/json">/*SAMPLES*/</script>
+<script>
+{
+// ===================== Справочник подозрительных функций =====================
+const HIGH='Высокий',MEDIUM='Средний',LOW='Низкий';
+const LV={[HIGH]:'high',[MEDIUM]:'medium',[LOW]:'low'};
+const LEVEL_ORDER={[HIGH]:0,[MEDIUM]:1,[LOW]:2};
+const SUSPICIOUS_APIS=[
+ [HIGH,'Внедрение кода','Выделение памяти, запись и запуск кода в чужом процессе',['VirtualAllocEx','WriteProcessMemory','CreateRemoteThread','CreateRemoteThreadEx','NtCreateThreadEx','RtlCreateUserThread','QueueUserAPC','SetThreadContext','NtUnmapViewOfSection','ZwUnmapViewOfSection','NtWriteVirtualMemory']],
+ [HIGH,'Перехват клавиатуры','Установка глобальных перехватчиков событий (кейлоггеры)',['SetWindowsHookEx']],
+ [HIGH,'Загрузка файлов','Скачивание файла из интернета на диск',['URLDownloadToFile','URLDownloadToCacheFile']],
+ [MEDIUM,'Опрос клавиатуры','Чтение состояния клавиш (может использоваться для слежки)',['GetAsyncKeyState','GetKeyboardState']],
+ [MEDIUM,'Сетевая активность','Подключение к серверам и передача данных по сети',['InternetOpen','InternetOpenUrl','InternetConnect','InternetReadFile','HttpOpenRequest','HttpSendRequest','WinHttpOpen','WinHttpConnect','WinHttpSendRequest','WSAStartup','connect','socket','send','recv']],
+ [MEDIUM,'Автозапуск и реестр','Изменение реестра и создание служб (закрепление в системе)',['RegSetValueEx','RegCreateKeyEx','RegSetValue','RegCreateKey','CreateService']],
+ [MEDIUM,'Запуск программ','Запуск других процессов и команд',['CreateProcess','ShellExecute','ShellExecuteEx','WinExec']],
+ [MEDIUM,'Противодействие отладке','Проверка, не находится ли программа под отладчиком',['CheckRemoteDebuggerPresent','NtQueryInformationProcess','ZwQueryInformationProcess']],
+ [MEDIUM,'Повышение привилегий','Изменение привилегий процесса',['AdjustTokenPrivileges']],
+ [MEDIUM,'Чтение памяти процессов','Чтение памяти другого процесса',['ReadProcessMemory']],
+ [LOW,'Работа с процессами','Получение списка процессов и доступ к ним',['OpenProcess','CreateToolhelp32Snapshot','Process32First','Process32Next','OpenProcessToken','LookupPrivilegeValue']],
+ [LOW,'Противодействие отладке','Простая проверка наличия отладчика (часто есть в обычных программах)',['IsDebuggerPresent','OutputDebugString']],
+ [LOW,'Шифрование','Шифрование данных (используется, в том числе, вымогателями)',['CryptEncrypt','CryptDecrypt','CryptAcquireContext','CryptGenKey','BCryptEncrypt','BCryptDecrypt']],
+ [LOW,'Динамическая загрузка','Загрузка библиотек и поиск функций во время работы',['LoadLibrary','LoadLibraryEx','GetProcAddress','LdrLoadDll']],
+ [LOW,'Изменение памяти','Выделение памяти и изменение прав доступа к ней',['VirtualAlloc','VirtualProtect','VirtualProtectEx']],
+];
+const API=new Map();
+for(const [level,category,description,names] of SUSPICIOUS_APIS)for(const n of names)API.set(n.toLowerCase(),{level,category,description});
+// У многих функций есть версии A (ANSI) и W (Unicode): CreateProcessA / CreateProcessW
+function lookupApi(name){const k=name.toLowerCase();if(API.has(k))return API.get(k);
+ if((k.endsWith('a')||k.endsWith('w'))&&API.has(k.slice(0,-1)))return API.get(k.slice(0,-1));return null}
+
+const MACHINE_NAMES={0x14C:'Intel x86 (32-бит)',0x8664:'AMD64 / x64 (64-бит)',0xAA64:'ARM64 (64-бит)',0x1C4:'ARM Thumb-2 (32-бит)'};
+const SUBSYSTEM_NAMES={1:'Native (драйвер или системный компонент)',2:'Windows GUI (оконное приложение)',3:'Windows CUI (консольное приложение)',10:'EFI-приложение'};
+const DISCLAIMER='Наличие подозрительных функций не доказывает, что файл вредоносный, – это лишь повод для дополнительной проверки.';
+
+// ===================== Вспомогательные функции =====================
+const hex32=v=>'0x'+(v>>>0).toString(16).toUpperCase().padStart(8,'0');
+const groups=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,' ');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cmp=(a,b)=>a<b?-1:a>b?1:0;
+function rights(ch){return (ch&0x40000000?'R':'-')+(ch&0x80000000?'W':'-')+(ch&0x20000000?'X':'-')}
+function entropy(bytes){if(!bytes.length)return 0;const c=new Uint32Array(256);for(const b of bytes)c[b]++;
+ let e=0;for(const x of c)if(x){const p=x/bytes.length;e-=p*Math.log2(p)}return e}
+function md5(bytes){
+ const K=new Uint32Array(64);for(let i=0;i<64;i++)K[i]=Math.floor(Math.abs(Math.sin(i+1))*2**32);
+ const S=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];
+ const n=bytes.length,len=(((n+8)>>6)+1)*64,m=new Uint8Array(len);m.set(bytes);m[n]=0x80;
+ const dv=new DataView(m.buffer);dv.setUint32(len-8,(n*8)>>>0,true);dv.setUint32(len-4,Math.floor(n/2**29),true);
+ let a0=0x67452301,b0=0xefcdab89,c0=0x98badcfe,d0=0x10325476;
+ for(let o=0;o<len;o+=64){let A=a0,B=b0,C=c0,D=d0;
+  for(let i=0;i<64;i++){let F,g;
+   if(i<16){F=(B&C)|(~B&D);g=i}else if(i<32){F=(D&B)|(~D&C);g=(5*i+1)%16}
+   else if(i<48){F=B^C^D;g=(3*i+5)%16}else{F=C^(B|~D);g=(7*i)%16}
+   F=(F+A+K[i]+dv.getUint32(o+g*4,true))>>>0;A=D;D=C;C=B;const s=S[(i>>4)*4+(i&3)];B=(B+((F<<s)|(F>>>(32-s))))>>>0}
+  a0=(a0+A)>>>0;b0=(b0+B)>>>0;c0=(c0+C)>>>0;d0=(d0+D)>>>0}
+ const out=new DataView(new ArrayBuffer(16));[a0,b0,c0,d0].forEach((v,i)=>out.setUint32(i*4,v,true));
+ return [...new Uint8Array(out.buffer)].map(b=>b.toString(16).padStart(2,'0')).join('')}
+async function sha256(bytes){try{const h=await crypto.subtle.digest('SHA-256',bytes);
+ return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}catch(e){return '—'}}
+
+// ===================== Разбор PE-файла =====================
+function parsePE(buf){
+ const d=new DataView(buf),u8=new Uint8Array(buf),size=buf.byteLength;
+ const need=(off,n)=>{if(off<0||off+n>size)throw new Error('Файл повреждён или обрезан (чтение за пределами файла).')};
+ const u16=o=>(need(o,2),d.getUint16(o,true)),u32=o=>(need(o,4),d.getUint32(o,true));
+ const u64=o=>(need(o,8),d.getBigUint64(o,true));
+ if(size<64||u16(0)!==0x5A4D)throw new Error('Это не PE-файл Windows: нет сигнатуры MZ в начале файла.');
+ const pe=u32(0x3C);
+ if(pe+24>size||u32(pe)!==0x00004550)throw new Error('Это не PE-файл Windows: не найдена сигнатура PE.');
+ const fh=pe+4,machine=u16(fh),nsec=u16(fh+2),stamp=u32(fh+4),optSize=u16(fh+16),chars=u16(fh+18);
+ const opt=pe+24,magic=u16(opt),is64=magic===0x20B;
+ if(magic!==0x10B&&magic!==0x20B)throw new Error('Неизвестный формат дополнительного заголовка (Magic = '+hex32(magic)+').');
+ const entry=u32(opt+16);
+ const imageBase=is64?u64(opt+24):BigInt(u32(opt+28));
+ const secAlign=u32(opt+32),fileAlign=u32(opt+36),subsystem=u16(opt+68);
+ const ndir=u32(opt+(is64?108:92)),dirOff=opt+(is64?112:96);
+ const dir=i=>i<ndir&&dirOff+i*8+8<=size?{rva:u32(dirOff+i*8),size:u32(dirOff+i*8+4)}:{rva:0,size:0};
+
+ // Таблица секций
+ const sa=secAlign<0x1000?fileAlign:secAlign;
+ const secs=[];let so=opt+optSize;
+ for(let i=0;i<nsec&&so+40<=size;i++,so+=40){
+  let name='';for(let j=0;j<8;j++){const c=u8[so+j];if(!c)break;name+=String.fromCharCode(c)}
+  const vs=u32(so+8),va=u32(so+12),raw=u32(so+16),ptr=u32(so+20),ch=u32(so+36);
+  const ptrAdj=fileAlign<0x200?ptr:Math.floor(ptr/0x200)*0x200;
+  const vaAdj=sa&&va%sa?sa*Math.floor(va/sa):va;
+  const start=Math.min(ptrAdj,size),end=Math.min(ptrAdj+raw,size);
+  secs.push({name,va,vs,raw,ptr:ptrAdj,vaAdj,ch,rights:rights(ch),entropy:entropy(u8.subarray(start,end))});
+ }
+ secs.forEach((s,i)=>{const next=secs[i+1];
+  s.span=next&&next.va>s.va&&s.va+s.raw>next.va?s.vs:Math.max(s.raw,s.vs)});
+ // RVA (адрес в памяти) -> смещение в файле
+ const off=rva=>{for(const s of secs)if(rva>=s.vaAdj&&rva<s.vaAdj+s.span)return rva-s.vaAdj+s.ptr;
+  if(rva<size)return rva;throw new Error('Адрес '+hex32(rva)+' не попадает ни в одну секцию.')};
+ const str=(rva,max=512)=>{let o=off(rva),s='';for(let i=0;i<max&&o+i<size;i++){const c=u8[o+i];if(!c)break;s+=c<128?String.fromCharCode(c):'\uFFFD'}return s};
+ const tsize=is64?8:4;
+ const thunk=o=>is64?u64(o):BigInt(u32(o));
+ const ordFlag=is64?1n<<63n:1n<<31n;
+
+ function readThunks(listRva,iatRva){
+  const fns=[];if(!listRva)return fns;
+  for(let i=0;i<65536;i++){
+   const v=thunk(off(listRva+i*tsize));if(v===0n)break;
+   const iat=iatRva+i*tsize;
+   if(v&ordFlag){const ord=Number(v&0xFFFFn);fns.push({name:'#'+ord,ordinal:ord,hint:null,iat})}
+   else{const nr=Number(v&0x7FFFFFFFn);fns.push({name:str(nr+2),ordinal:null,hint:u16(off(nr)),iat})}
+  }
+  return fns}
+
+ // Таблица импорта (каталог 1): дескрипторы по 20 байт
+ const imports=[];
+ const imp=dir(1);
+ if(imp.rva){let o=off(imp.rva);
+  for(let i=0;i<4096;i++,o+=20){
+   const oft=u32(o),nameRva=u32(o+12),ft=u32(o+16);
+   if(!oft&&!nameRva&&!ft&&!u32(o+4)&&!u32(o+8))break;
+   if(!nameRva)continue;
+   imports.push({name:str(nameRva,256),functions:readThunks(oft||ft,ft),delayed:false});
+  }}
+ // Отложенный импорт (каталог 13): дескрипторы по 32 байта
+ const dl=dir(13);
+ if(dl.rva){let o=off(dl.rva);
+  for(let i=0;i<4096;i++,o+=32){
+   const attr=u32(o),nameV=u32(o+4),iatV=u32(o+12),intV=u32(o+16);
+   if(!nameV&&!iatV&&!intV)break;
+   // Если бит 0 атрибутов равен 0 (старый формат), поля – это VA, а не RVA
+   const fix=v=>attr&1||!v?v:Number(BigInt(v)-imageBase);
+   imports.push({name:str(fix(nameV),256),functions:readThunks(fix(intV),fix(iatV)),delayed:true});
+  }}
+
+ // Таблица экспорта (каталог 0)
+ const exports=[];let exportName='';
+ const ex=dir(0);
+ if(ex.rva){const o=off(ex.rva);
+  exportName=str(u32(o+12),256);
+  const base=u32(o+16),nf=Math.min(u32(o+20),100000),nn=Math.min(u32(o+24),100000);
+  const af=u32(o+28),an=u32(o+32),ao=u32(o+36);
+  const names=new Map();
+  for(let j=0;j<nn;j++){const idx=u16(off(ao+j*2));if(!names.has(idx))names.set(idx,str(u32(off(an+j*4))))}
+  for(let i=0;i<nf;i++){const rva=u32(off(af+i*4));if(!rva)continue;
+   const fwd=rva>=ex.rva&&rva<ex.rva+ex.size?str(rva):'';
+   exports.push({ordinal:base+i,name:names.get(i)||'',rva:fwd?0:rva,forwarder:fwd})}
+  exports.sort((a,b)=>a.ordinal-b.ordinal);
+ }
+
+ // Тип файла (как pe.is_dll() / pe.is_driver() в pefile)
+ const drvLibs=['ntoskrnl.exe','hal.dll','ndis.sys','bootvid.dll','kdcom.dll'];
+ let type='EXE (программа)';
+ if(chars&0x2000)type='DLL (динамическая библиотека)';
+ else if(imports.some(x=>drvLibs.includes(x.name.toLowerCase()))||(subsystem===1&&secs.some(s=>s.name==='INIT'||s.name==='PAGE')))type='SYS (драйвер)';
+
+ // Imphash: MD5 от списка «библиотека.функция» обычного импорта
+ const parts=[];
+ for(const x of imports.filter(x=>!x.delayed)){let lib=x.name.toLowerCase();const k=lib.lastIndexOf('.');
+  if(k>0&&['ocx','sys','dll'].includes(lib.slice(k+1)))lib=lib.slice(0,k);
+  for(const f of x.functions)parts.push(lib+'.'+(f.ordinal!==null?'ord'+f.ordinal:f.name).toLowerCase())}
+ const imphash=parts.length?md5(new TextEncoder().encode(parts.join(','))):'—';
+
+ const t=new Date(stamp*1000),p2=v=>String(v).padStart(2,'0');
+ const date=`${p2(t.getUTCDate())}.${p2(t.getUTCMonth()+1)}.${t.getUTCFullYear()} ${p2(t.getUTCHours())}:${p2(t.getUTCMinutes())}:${p2(t.getUTCSeconds())}`;
+ return {machine,nsec,date,type,is64,entry,imageBase,subsystem,imphash,
+  sections:secs.map(s=>({name:s.name,va:s.va,vs:s.vs,raw:s.raw,rights:s.rights,entropy:s.entropy})),
+  imports,exports,exportName}
+}
+
+// ===================== Анализ (те же правила, что в pe_analyzer.py) =====================
+function findSuspicious(imports){const out=[];
+ for(const dll of imports)for(const f of dll.functions){const m=lookupApi(f.name);
+  if(m)out.push({function:f.name,dll:dll.name,...m})}
+ return out.sort((a,b)=>LEVEL_ORDER[a.level]-LEVEL_ORDER[b.level]||cmp(a.category,b.category)||cmp(a.function,b.function))}
+
+function detectPacking(r){const signs=[];
+ const names=new Set(r.imports.flatMap(d=>d.functions.map(f=>f.name)));
+ const count=r.importCount;
+ const dyn=[...names].some(n=>n.startsWith('LoadLibrary'))&&names.has('GetProcAddress');
+ if(count===0&&!r.exports.length)signs.push('Таблица импорта пуста. Это необычно для программы и может означать, что файл упакован или зашифрован.');
+ else if(count<=10&&dyn)signs.push('Очень мало импортируемых функций, но есть LoadLibrary и GetProcAddress. Это частый признак упакованного файла: настоящий список функций скрыт и загружается при запуске.');
+ const upx=r.sections.filter(s=>s.name.toUpperCase().startsWith('UPX')).map(s=>s.name);
+ if(upx.length)signs.push(`Найдены секции ${upx.join(', ')} – файл, вероятно, упакован упаковщиком UPX.`);
+ for(const s of r.sections)if(s.entropy>7.2&&s.raw>0)signs.push(`Секция ${s.name} имеет высокую энтропию (${s.entropy.toFixed(2)} из 8). Возможно, она содержит сжатые или зашифрованные данные.`);
+ return signs}
+
+function makeNotes(r){const notes=detectPacking(r);
+ for(const s of r.sections)if(s.rights==='RWX')notes.push(`Секция ${s.name} доступна одновременно для записи и выполнения (RWX). Это нетипично для обычных программ.`);
+ const byOrd=r.imports.reduce((n,d)=>n+d.functions.filter(f=>f.ordinal!==null).length,0);
+ if(byOrd)notes.push(`Функций, импортируемых по ординалу (без имени): ${byOrd}.`);
+ const fw=r.exports.filter(e=>e.forwarder).length;
+ if(fw)notes.push(`Перенаправленных (forwarded) экспортов: ${fw}. Их код находится в другой библиотеке.`);
+ return notes}
+
+function makeVerdict(r){
+ const high=r.findings.filter(f=>f.level===HIGH).length,medium=r.findings.filter(f=>f.level===MEDIUM).length;
+ if(high)return ['high',`Обнаружено функций высокого риска: ${high}, среднего: ${medium}. Файл требует дополнительной проверки (антивирус, динамический анализ в изолированной среде).`];
+ if(r.packed)return ['medium','Файл, вероятно, упакован. Его таблица импорта не отражает реальных возможностей программы – для анализа файл нужно сначала распаковать.'];
+ if(medium)return ['medium',`Обнаружено функций среднего риска: ${medium}. Такие функции часто используются и обычными программами, но на них стоит обратить внимание.`];
+ return ['ok','Функций высокого и среднего риска не обнаружено.']}
+
+async function analyze(name,buf){
+ const p=parsePE(buf),bytes=new Uint8Array(buf);
+ const r={name,...p};
+ r.importCount=r.imports.reduce((n,d)=>n+d.functions.length,0);
+ r.info=[['Имя файла',name],['Размер',groups(bytes.length)+' байт'],['MD5',md5(bytes)],['SHA-256',await sha256(bytes)],
+  ['Тип файла',p.type],['Формат',p.is64?'PE32+ (64-бит)':'PE32 (32-бит)'],
+  ['Процессор',MACHINE_NAMES[p.machine]||'Неизвестный (0x'+p.machine.toString(16)+')'],
+  ['Подсистема',SUBSYSTEM_NAMES[p.subsystem]||String(p.subsystem)],['Дата компиляции (UTC)',p.date],
+  ['Базовый адрес (ImageBase)','0x'+p.imageBase.toString(16).toUpperCase()],['Точка входа (RVA)',hex32(p.entry)],
+  ['Количество секций',String(p.nsec)],['Imphash',p.imphash]];
+ r.findings=findSuspicious(r.imports);
+ r.packed=detectPacking(r).length>0;
+ r.notes=makeNotes(r);
+ [r.risk,r.verdict]=makeVerdict(r);
+ return r}
+
+// ===================== Текстовый отчёт (как в программе на Python) =====================
+function textReport(r){
+ const L='='.repeat(78),T='-'.repeat(78),o=[],add=s=>o.push(s);
+ const pe=(s,n)=>String(s).padEnd(n),ps=(s,n)=>String(s).padStart(n);
+ const center=(s,n)=>{const t=n-s.length,l=Math.floor(t/2);return t>0?' '.repeat(l)+s+' '.repeat(t-l):s};
+ add(L);add(' PE Import/Export Analyzer 1.0 – отчёт об анализе файла');add(L);
+ add('\n[1] ОБЩАЯ ИНФОРМАЦИЯ');add(T);
+ const w=Math.max(...r.info.map(x=>x[0].length));for(const [k,v] of r.info)add(`  ${pe(k,w)} : ${v}`);
+ add('\n[2] СЕКЦИИ');add(T);
+ add('  '+pe('Имя',9)+ps('RVA',12)+ps('Вирт. размер',15)+ps('Размер в файле',17)+ps('Права',8)+ps('Энтропия',11));
+ for(const s of r.sections)add('  '+pe(s.name,9)+ps(hex32(s.va),12)+ps(s.vs,15)+ps(s.raw,17)+ps(s.rights,8)+ps(s.entropy.toFixed(2),11));
+ add(`\n[3] ТАБЛИЦА ИМПОРТА: библиотек – ${r.imports.length}, функций – ${r.importCount}`);add(T);
+ if(!r.imports.length)add('  Таблица импорта отсутствует.');
+ for(const d of r.imports){add(`  ${d.name}${d.delayed?' [отложенный импорт]':''} – функций: ${d.functions.length}`);
+  add('      '+pe('IAT RVA',12)+ps('Hint',6)+'   Функция');
+  for(const f of d.functions)add('      '+pe(hex32(f.iat),12)+ps(f.hint===null?'':f.hint,6)+'   '+f.name);add('')}
+ add(`[4] ТАБЛИЦА ЭКСПОРТА: функций – ${r.exports.length}`);add(T);
+ if(!r.exports.length)add('  Таблица экспорта отсутствует (файл не экспортирует функций).');
+ else{add(`  Имя библиотеки: ${r.exportName}`);add('  '+ps('Ординал',8)+'   '+pe('RVA',12)+'Имя / перенаправление');
+  for(const e of r.exports){const n=e.name||'(без имени, только по ординалу)';
+   add('  '+ps(e.ordinal,8)+'   '+(e.forwarder?pe('—',12)+n+' -> '+e.forwarder:pe(hex32(e.rva),12)+n))}}
+ add(`\n[5] ПОДОЗРИТЕЛЬНЫЕ ФУНКЦИИ: найдено – ${r.findings.length}`);add(T);
+ if(!r.findings.length)add('  Подозрительных функций не найдено.');
+ for(const f of r.findings){add(`  [${center(f.level,8)}] ${f.function}  (${f.dll})`);add(`             ${f.category}: ${f.description}`)}
+ add('\n[6] ЗАМЕЧАНИЯ И ИТОГ');add(T);
+ for(const n of r.notes)add('  * '+n);add('  ИТОГ: '+r.verdict);add('  '+DISCLAIMER);add(L);
+ return o.join('\n')}
+
+// ===================== Интерфейс =====================
+const $=id=>document.getElementById(id);
+const ICON={high:'<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 3 28 26H2z" fill="currentColor"/><path d="M15 11v7m0 3.5v.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>',
+ ok:'<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="currentColor"/><path d="m9 15.5 4 4 8-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'};
+ICON.medium=ICON.high;
+const TITLE={high:'Высокий риск',medium:'Требует внимания',ok:'Подозрительного не найдено'};
+let cur=null,tab='imports';
+try{tab=localStorage.getItem('pe-tab')||tab}catch(e){}
+
+function tableHtml(head,rows,cls='stack'){
+ return `<div class="scroll"><table class="${cls}"><thead><tr>${head.map(h=>`<th${h[1]?' class="n"':''}>${esc(h[0])}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`}
+
+const TABS=[
+ ['info','Общие сведения',()=>'',r=>`<div class="scroll"><table class="kv"><tbody>${r.info.map(([k,v])=>`<tr><td>${esc(k)}</td><td${/MD5|SHA|Imphash|0x/.test(k+v)?' class="mono"':''}>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`],
+ ['sections','Секции',r=>r.sections.length,r=>`<p class="hint">Права: R – чтение, W – запись, X – выполнение. Энтропия близкая к 8 означает сжатые или зашифрованные данные.</p>`+
+  tableHtml([['Имя'],['RVA',1],['Вирт. размер',1],['Размер в файле',1],['Права'],['Энтропия',1]],
+   r.sections.map(s=>`<tr><td class="mono">${esc(s.name)}</td><td class="n mono">${hex32(s.va)}</td><td class="n">${groups(s.vs)}</td><td class="n">${groups(s.raw)}</td><td class="mono${s.rights==='RWX'?' rwx':''}">${s.rights}</td><td class="n${s.entropy>7.2&&s.raw?' rwx':''}">${s.entropy.toFixed(2)}</td></tr>`))],
+ ['imports','Импорт',r=>r.importCount,r=>!r.imports.length?'<p class="empty">Таблица импорта отсутствует.</p>':
+  `<p class="hint">Какие библиотеки (DLL) и функции Windows использует файл. Цветом выделены подозрительные функции.</p><input id="q" type="search" placeholder="Поиск функции или библиотеки" aria-label="Поиск по таблице импорта"><div id="dlls">${dllsHtml(r,'')}</div>`],
+ ['exports','Экспорт',r=>r.exports.length,r=>!r.exports.length?'<p class="empty">Таблица экспорта отсутствует – файл не предоставляет функций другим программам.</p>':
+  `<p class="hint">Имя библиотеки: <b class="mono">${esc(r.exportName)}</b>. Функции, которые файл предоставляет другим программам.</p>`+
+  tableHtml([['Ординал',1],['RVA'],['Имя'],['Перенаправление']],r.exports.map(e=>`<tr><td class="n">${e.ordinal}</td><td class="mono">${e.forwarder?'—':hex32(e.rva)}</td><td class="mono">${e.name?esc(e.name):'<span style="color:var(--soft)">(без имени, только по ординалу)</span>'}</td><td class="mono">${esc(e.forwarder)}</td></tr>`))],
+ ['findings','Подозрительные функции',r=>r.findings.length,r=>!r.findings.length?'<p class="empty">Подозрительных функций не найдено.</p>':
+  `<p class="hint">${esc(DISCLAIMER)}</p>`+tableHtml([['Уровень'],['Функция'],['Библиотека'],['Что может делать']],
+   r.findings.map(f=>`<tr><td><span class="pill p-${LV[f.level]}">${f.level}</span></td><td class="mono">${esc(f.function)}</td><td class="mono">${esc(f.dll)}</td><td><b>${esc(f.category)}.</b> ${esc(f.description)}</td></tr>`))],
+ ['notes','Замечания',r=>r.notes.length,r=>!r.notes.length?'<p class="empty">Дополнительных замечаний нет: признаков упаковки, секций RWX и импорта по ординалу не найдено.</p>':
+  `<ul class="notes">${r.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`],
+];
+
+function dllsHtml(r,q){q=q.trim().toLowerCase();
+ const out=r.imports.map(d=>{const hitDll=d.name.toLowerCase().includes(q);
+  const fns=q&&!hitDll?d.functions.filter(f=>f.name.toLowerCase().includes(q)):d.functions;
+  if(!fns.length)return '';
+  const rows=fns.map(f=>{const m=lookupApi(f.name);
+   return `<tr><td class="mono">${hex32(f.iat)}</td><td class="n">${f.hint===null?'':f.hint}</td><td class="mono">${m?`<mark class="m-${LV[m.level]}" title="${esc(m.level+' риск: '+m.category)}">${esc(f.name)}</mark>`:esc(f.name)}</td></tr>`});
+  const bad=fns.filter(f=>lookupApi(f.name)).length;
+  return `<details class="dll" open><summary>${esc(d.name)}<span>${d.delayed?'отложенный импорт · ':''}функций: ${d.functions.length}${bad?' · подозрительных: '+bad:''}</span></summary>${tableHtml([['IAT RVA'],['Hint',1],['Функция']],rows,'')}</details>`}).join('');
+ return out||'<p class="empty">Ничего не найдено.</p>'}
+
+function showTab(id){tab=id;try{localStorage.setItem('pe-tab',id)}catch(e){}
+ for(const b of $('tabs').children)b.setAttribute('aria-selected',b.dataset.t===id);
+ const t=TABS.find(x=>x[0]===id);$('panel').innerHTML=t[3](cur);
+ const q=$('q');if(q)q.addEventListener('input',()=>{$('dlls').innerHTML=dllsHtml(cur,q.value)})}
+
+function render(r){cur=r;
+ $('res').hidden=false;$('err').style.display='none';
+ $('fname').textContent=r.name;
+ $('fsub').textContent=[r.info[4][1],r.info[5][1],r.info[6][1]].join(' · ');
+ const v=$('verdict');v.className='v-'+r.risk;
+ v.innerHTML=ICON[r.risk]+`<div><strong>${TITLE[r.risk]}</strong><p>${esc(r.verdict)}</p></div>`;
+ const c=l=>r.findings.filter(f=>f.level===l).length;
+ const figs=[[r.imports.length,'библиотек в импорте'],[r.importCount,'импортируемых функций'],[r.exports.length,'экспортируемых функций'],
+  [r.findings.length,`подозрительных: ${c(HIGH)} высок., ${c(MEDIUM)} сред., ${c(LOW)} низк.`,c(HIGH)>0]];
+ $('figs').innerHTML=figs.map(([n,l,w])=>`<div${w?' class="warn"':''}><b>${groups(n)}</b><span>${l}</span></div>`).join('');
+ $('tabs').innerHTML=TABS.map(([id,label,count])=>{const n=count(r);
+  return `<button type="button" role="tab" data-t="${id}">${label}${n!==''?`<i>${n}</i>`:''}</button>`}).join('');
+ if(!TABS.some(t=>t[0]===tab))tab='imports';
+ showTab(tab)}
+
+async function openBuf(name,buf){
+ try{render(await analyze(name,buf))}
+ catch(e){const el=$('err');el.textContent=`Не удалось проанализировать «${name}»: ${e.message}`;el.style.display='block'}}
+
+function loadFile(f){if(!f)return;
+ for(const b of $('ex').querySelectorAll('button'))b.setAttribute('aria-pressed','false');
+ f.arrayBuffer().then(buf=>openBuf(f.name,buf),e=>{$('err').textContent='Не удалось прочитать файл.';$('err').style.display='block'})}
+
+function toast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),1800)}
+
+// Учебные примеры (встроены в страницу)
+let samples={};try{samples=JSON.parse($('samples').textContent)}catch(e){}
+const b64=s=>{const bin=atob(s),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return a.buffer};
+$('ex').insertAdjacentHTML('beforeend',Object.keys(samples).map(n=>`<button type="button" data-s="${esc(n)}" aria-pressed="false">${esc(n)}</button>`).join(''));
+$('ex').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ for(const x of $('ex').querySelectorAll('button'))x.setAttribute('aria-pressed',x===b);openBuf(b.dataset.s,b64(samples[b.dataset.s]))});
+if(!Object.keys(samples).length)$('ex').hidden=true;
+
+const drop=$('drop'),input=$('file');
+drop.addEventListener('click',()=>input.click());
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();input.click()}});
+$('pick').addEventListener('click',e=>{e.stopPropagation();input.click()});
+input.addEventListener('change',()=>{loadFile(input.files[0]);input.value=''});
+for(const ev of ['dragenter','dragover'])document.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')});
+for(const ev of ['dragleave','drop'])document.addEventListener(ev,e=>{e.preventDefault();if(ev==='drop'||!e.relatedTarget)drop.classList.remove('over')});
+document.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)showTab(b.dataset.t)});
+$('tabs').addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+ const i=TABS.findIndex(t=>t[0]===tab),n=(i+(e.key==='ArrowRight'?1:TABS.length-1))%TABS.length;showTab(TABS[n][0]);$('tabs').children[n].focus()});
+
+$('copy').addEventListener('click',async()=>{if(!cur)return;
+ try{await navigator.clipboard.writeText(textReport(cur));toast('Отчёт скопирован')}
+ catch(e){toast('Не удалось скопировать')}});
+// Скачивание работает на обычном сайте; во встроенном просмотрщике кнопка скрыта
+let framed=true;try{framed=window.self!==window.top}catch(e){}
+if(!framed){const s=$('save');s.hidden=false;s.addEventListener('click',()=>{if(!cur)return;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([textReport(cur)],{type:'text/plain;charset=utf-8'}));
+ a.download='report_'+cur.name.replace(/\.[^.]+$/,'')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)})}
+
+// Страница открывается сразу с примером
+const first=Object.keys(samples).find(n=>n.startsWith('suspicious'))||Object.keys(samples)[0];
+if(first)$('ex').querySelector(`[data-s="${first}"]`).click();
+window.__pe={analyze,textReport};
+}
+</script>
+</body>
+</html>
